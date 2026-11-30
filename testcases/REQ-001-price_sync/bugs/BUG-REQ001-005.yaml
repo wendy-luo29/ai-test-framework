@@ -1,0 +1,113 @@
+bug_id: BUG-REQ001-005
+title: 错误响应状态/包装层与已确认口径不符：业务失败 HTTP 200、空入口 code 为字符串 "null"
+status: 待确认
+severity: S3
+priority: P2
+requirement: REQ-001
+discovered_version: commit 8743554 / master（工作区未提交：tests/api/test_quote_price_sync.py 等）
+reporter: wendy-luo29
+reported_at: 2026-11-30 10:05
+reproduce_command: python -m pytest "tests/api/test_quote_price_sync.py::test_girth_over_single_carrier_fail" "tests/api/test_quote_price_sync.py::test_empty_strings"
+  "tests/api/test_quote_price_sync.py::test_selection_entry_missing_or_invalid_vir" -q
+environment:
+  name: 测试（dev）
+  base_url: http://192.168.1.71:13100
+  deploy_version: 未获取
+api:
+  method: POST
+  path: /quote/price_sync
+request:
+  headers:
+    Content-Type: application/json
+  body:
+    requestId: SAC20261130095051950447
+    ownerId: BG
+    orderCode: TESTSO202611300950519504
+    carrierStrategyCode: ''
+    shipTo:
+      country: AU
+      state: NSW
+      suburb: Haymarket
+      postcode: '2000'
+      address1: 456 George Street
+      address2: ''
+    warehouse:
+    - warehouseCode: BG03
+      shipmentCode: TESTBG20261130095051950447
+      country: AU
+      state: VIC
+      suburb: Maidstone
+      postcode: '3012'
+      address1: C 35-77 Emu Road
+      packages:
+      - length: 60.5
+        width: 30
+        height: 15
+        weight: 1.15
+        items:
+        - sku: SKU-WIDGET-AU-001
+          qty: 1
+          length: 60.5
+          width: 30
+          height: 15
+          weight: 1.15
+        packageCode: QTP20261130095051950447-001
+    isPushWms: 200
+    pushResultTo: 0
+    shippingType: 100
+    closePoboxCheck: 200
+response:
+  status: 200
+  elapsed: 0.03s
+  body:
+    业务失败（超箱规/无收件区域/carrierId 不存在）:
+      http: 200
+      code: '500'
+      msg: quote failed , quote task is calc error.quote ubi-toll-AU.TG
+    必填空串:
+      http: 200
+      code: '400'
+      msg: 'Validate failed, [ownerId]: OwnerId must not null'
+    空入口（两字段均不传）:
+      http: 200
+      code: 'null'
+      msg: carrierStrategyCode and carrierIds cannot null at the same time
+  request_id: ''
+  log: reports/bugs/attachments/BUG-REQ001-006c-null-entry.json
+expected:
+  ac: AC-24/27/39/30/08 响应口径
+  rule: 需求 §6：code=400 → HTTP 200；code=500 → HTTP 500；2026-11-27 确认必填空串 → HTTP 500；code 恒为字符串状态码
+  actual_vs_expected: 业务失败全部 HTTP 200（文档 500）；空串 HTTP 200+400（确认口径 500）；空入口 code 为字符串 "null"（非法包装值）
+related_cases:
+- case_id: TC-QPS-015
+  title: 三边和 120.01 仅 PRO 整单 500
+  ac: AC-24
+  priority: P0
+  source: testcases/lsp_quote/price_sync.yaml
+- case_id: TC-QPS-028
+  title: 必填空串 → 500
+  ac: AC-30
+  priority: P0
+  source: testcases/lsp_quote/price_sync.yaml
+- case_id: TC-QPS-007
+  title: 入口缺失/VIR 非法 → 500
+  ac: AC-08, AC-09
+  priority: P1
+  source: testcases/lsp_quote/price_sync.yaml
+attachments:
+- reports/bugs/attachments/BUG-REQ001-006-girth-120p01.json
+- reports/bugs/attachments/BUG-REQ001-006b-empty-ownerId.json
+- reports/bugs/attachments/BUG-REQ001-006c-null-entry.json
+analysis:
+  phenomenon: 三类拒绝场景 HTTP 状态与包装 code 均与 §6 不一致，空入口 code 序列化为字符串 "null"
+  direct_cause: 全局异常/校验处理器未按 §6 状态码映射；code 字段未做空值序列化防护
+  root_cause: 响应包装层实现与需求 §6 状态码约定不一致
+  evidence: pytest xfail D-06/D-06b/D-06c（2026-11-27/11-30 稳定）；探针响应原文见附件
+  pending: 若「HTTP 200 + 业务码」为既定实现约定，应反向修订 §6 并复议空串=500 的确认结论
+impact:
+  scope: 所有失败场景的调用方状态判断（按 HTTP 状态重试/告警会误判）
+  frequency: 稳定复现：2026-11-27 首轮 + 2026-11-30 复跑一致（pytest 断言与独立探针双路径）
+  related: 错误码契约、调用方重试逻辑
+suggestion:
+  fix: 二选一并同步文档：① 按 §6 修正状态映射（500 类返回 HTTP 500）；② 确认 200 口径后修订 §6 与确认结论；另修复 code="null" 序列化
+  regression: TC-QPS-007/015/017/019/023/028/037

@@ -1,0 +1,11 @@
+{
+  "tag": "021-cube-snapshot",
+  "latest_testso_sku_row": [
+    "SKU-WIDGET-AU-001",
+    0.027,
+    6.75
+  ],
+  "expected_confirmed": 6.75,
+  "expected_glossary_4000": 6.806,
+  "sku_fixture": "60.5 x 30 x 15 cm"
+}

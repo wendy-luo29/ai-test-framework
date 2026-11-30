@@ -1,0 +1,69 @@
+bug_id: BUG-REQ001-006
+title: 多 SKU 组包包裹级 cube_weight 按聚合尺寸计算（13.125），与「按 SKU 累加」口径（11.25）不一致
+status: 待确认
+severity: S4
+priority: P3
+requirement: REQ-001
+discovered_version: commit 8743554 / master（工作区未提交：tests/api/test_quote_price_sync.py 等）
+reporter: wendy-luo29
+reported_at: 2026-11-30 10:05
+reproduce_command: python -m pytest "tests/api/test_quote_price_sync.py::test_cube_snapshot_formula" -q
+environment:
+  name: 测试（dev）
+  base_url: http://192.168.1.71:13100
+  deploy_version: 未获取
+api:
+  method: POST
+  path: /quote/price_sync
+request:
+  headers:
+    Content-Type: application/json
+  body: 标准 1.15kg 单包裹（SKU 60.5×30×15）分别以「包裹层有值」与「包裹层全 0 自动组包」两种形态提交
+response:
+  status: 200
+  elapsed: —
+  body:
+    口径已确认（2026-11-30 需求方）: 体积重按 SKU 自身尺寸 LWH/4000 计算；组包时按 SKU 累计体积计算包裹级
+    实测（受控实验，2026-11-30）:
+    - 场景: 单 SKU 显式包裹 60.5×30×15
+      SKU级cw: 6.806
+      包裹级cw: 6.806
+      结论: 符合
+    - 场景: qty=2 自动组包 60×30×15
+      SKU级cw: 6.75
+      包裹级cw: 13.5
+      结论: 符合（=6.75×2 累计）
+    - 场景: 双 SKU 自动组包（50×30×20 + 40×25×15）
+      SKU级cw:
+      - 7.5
+      - 3.75
+      包裹级cw: 13.125
+      结论: 偏离：Σ SKU 值 = 11.25，实测 13.125（=聚合尺寸 50×35×30 / 4000）
+    原“6.806 vs 6.75 漂移”结论: 作废——先前对比的是不同尺寸 SKU（60.5×30×15 vs 60×30×15），均符合 LWH/4000
+  request_id: ''
+  log: knowledge/Project-LspQuote/UR-001-20261126/测试用例/脚本文件/pytest_quote_run_20261127.log
+expected:
+  ac: AC-16
+  rule: 2026-11-30 确认：SKU 级 cube_weight = round(LWH/4000,3)；组包时先按 SKU 计算体积重再累加得到包裹级（qty=2 实测 13.5 已验证）
+  actual_vs_expected: 多 SKU 组包包裹级实测 13.125（按聚合尺寸 50×35×30 计算），按口径应为 Σ SKU 值 = 11.25
+related_cases:
+- case_id: TC-QPS-013
+  title: cube/cube_weight 公式快照
+  ac: AC-16
+  priority: P2
+  source: testcases/lsp_quote/price_sync.yaml
+attachments:
+- reports/bugs/attachments/BUG-REQ001-021-cube-snapshot.json
+analysis:
+  phenomenon: 双 SKU 自动组包时包裹级 cube_weight 与「SKU 累加」口径不一致（13.125 vs 11.25）
+  direct_cause: 多 SKU 组包路径下包裹级体积按聚合三维尺寸计算，未按 SKU 体积累加
+  root_cause: qty 路径已验证按体积累加（13.5=6.75×2），多 SKU 路径未对齐同一口径
+  evidence: 受控实验（2026-11-30，见 attachments/BUG-REQ001-021-cube-snapshot.json 及本记录实验表）；单 SKU/qty2 场景均符合口径
+  pending: 确认多 SKU 组包包裹级口径后统一实现（若不参与计价，仅影响展示/对账，可低优先级）
+impact:
+  scope: 包裹层全 0 且含多个不同 SKU 的订单的包裹级体积重展示/对账；单 SKU 与 qty>1 场景已符合口径
+  frequency: 稳定复现（2026-11-30 受控实验）
+  related: 落库快照、下游展示（cube_weight 不参与计价）
+suggestion:
+  fix: 多 SKU 组包包裹级 cube_weight 改为 Σ(SKU LWH/4000 × qty)，与 qty 路径对齐
+  regression: TC-QPS-013（单 SKU 已 PASS）/ TC-QPS-043（多 SKU）

@@ -1,0 +1,62 @@
+bug_id: BUG-REQ001-007
+title: 成功响应/落库四处字段与文档不符：msg 空串、bookingCarrierCode/predict_carrier_code 复合值、税与附加费已返回数值
+status: 待确认
+severity: S3
+priority: P2
+requirement: REQ-001
+discovered_version: commit 8743554 / master（工作区未提交：tests/api/test_quote_price_sync.py 等）
+reporter: wendy-luo29
+reported_at: 2026-11-30 10:05
+reproduce_command: python -m pytest "tests/api/test_quote_price_sync.py::test_vir_two_carriers_two_layer_best" "tests/api/test_quote_price_sync.py::test_five_table_contract"
+  -q
+environment:
+  name: 测试（dev）
+  base_url: http://192.168.1.71:13100
+  deploy_version: 未获取
+api:
+  method: POST
+  path: /quote/price_sync
+request:
+  headers:
+    Content-Type: application/json
+  body: 标准 1.15kg 单包裹（PRO 单询或 PRO+UBI 双询，样例见附件 018 探针 request）
+response:
+  status: 200
+  elapsed: —
+  body:
+    msg: 实测空串（文档 success）
+    bookingCarrierCode: 实测 ubi-toll-AU.TGE.PRIORITY.PRO 复合值（文档=carrierCode，下游申报唯一编码）
+    predict_carrier_code: 落库同为复合值（同上）
+    shippingCostWithTax_surcharge: 实测 21.956/0.0 已返回数值（文档：暂未启用返回 null）
+  request_id: ''
+  log: reports/.skill-workspaces/20261127_133211/output/pytest_quote_run5.log
+expected:
+  ac: AC-21 / AC-22 / AC-40
+  rule: 需求 §3.1/§3.2：msg=success；bookingCarrierCode=carrierCode；shippingCostWithTax/surcharge 暂未启用返回 null
+  actual_vs_expected: 四处字段均与文档定义不符
+related_cases:
+- case_id: TC-QPS-001
+  title: 双承运商择优结构
+  ac: AC-01, AC-19, AC-20, AC-21
+  priority: P0
+  source: testcases/lsp_quote/price_sync.yaml
+- case_id: TC-QPS-038
+  title: 五表落库契约
+  ac: AC-22, AC-40, AC-41, AC-42, AC-43, AC-44
+  priority: P0
+  source: testcases/lsp_quote/price_sync.yaml
+attachments:
+- reports/bugs/attachments/BUG-REQ001-018-unknown-warehouse.json
+analysis:
+  phenomenon: msg 空串；bookingCarrierCode/predict_carrier_code 为 agent-channel-carrier 拼接复合值；税/附加费字段已启用
+  direct_cause: 响应组装与落库实现未按文档字段定义
+  root_cause: 文档与实现代际差异（文档基于早期契约）
+  evidence: pytest 27 passed 用例的实测响应（D-01/02/03/08）；复合值样例 ubi-toll-AU.TGE.PRIORITY.PRO
+  pending: 重点确认 bookingCarrierCode 下游申报消费的编码；若复合值为既定口径，修订 §3.2/§9.3 文档
+impact:
+  scope: 全部成功响应的调用方解析与下游申报编码消费；msg 断言口径
+  frequency: 稳定复现：2026-11-27 首轮 + 2026-11-30 复跑一致（pytest 断言与独立探针双路径）
+  related: 响应契约、下游申报
+suggestion:
+  fix: 确认 bookingCarrierCode 口径后统一实现或修订 §3.2；msg/surcharge 口径一并裁决并更新文档
+  regression: TC-QPS-001/003/038

@@ -1,0 +1,760 @@
+# REQ-001 需求功能拆分 — AC 清单（原子能力注册表）
+# 下游 design-testcases 以本文件为用例追溯依据；AC 编号不复用、不跳号。
+# 注：UR-001-20261126/版本说明.md 中的 AC-01~AC-06 为粗粒度功能点，映射关系：
+#   版本说明 AC-01 → 本清单 AC-01~05/19/21；AC-02 → AC-10~18；AC-03 → AC-17/23/27；
+#   AC-04 → AC-19/20；AC-05 → AC-40~44；AC-06 → AC-38/39。用例设计以本清单为准。
+
+requirement_id: REQ-001
+requirement_name: 新增承运商 AU.TGE.PRIORITY.PRO 接入报价计费（POST /quote/price_sync）
+source_requirement: knowledge/Project-LspQuote/UR-001-20261126/用户需求/REQ-001_quote_price_sync.md
+review_record: requirements/reviews/REQ-001-review.md
+review_gate: conditional-pass
+review_date: 2026-11-26
+review_trace: "REV-REQ-001-001 轮次1 Reject → 轮次2~5（2026-11-27）闭环 R-001~R-015，blocking_count=0"
+blocking_count: 0
+generated_at: 2026-11-27
+
+business_object: 报价计费任务（lsp_quote_task 及子表）/ 承运商报价（QuotePriceSyncVo）
+actors: [ERP 调用方, LspQuote 计费服务（被测）, lsp_scp 主数据库, SCP/WMS/ERP（推送下游）]
+main_flow:
+  - ERP 发起 POST /quote/price_sync 询价（订单/发件仓/包裹 SKU/收件地址 + 承运商选择）
+  - 参数校验（缺必填 → code=400；空串/非法枚举/长度越界 → code=500）
+  - 承运商选择（VIR 串 / carrierIds / 策略编码；同传以 carrierIds 为准）
+  - 逐承运商计费（收发 zone 映射 → 价卡段匹配 → 计费重向上取整 → fee 或续重 → ×(1+fuel_rate) → 每步三位小数）
+  - 两层择优（承运商内部 calcMode 择优 → 全局 isBest=1 恰 1 行）
+  - 响应报价列表（isBest=1 优先，其余按 shippingCost 升序）
+  - 落库（lsp_quote_task / _address / _package / _package_sku / _job_log）
+  - 推送（isPushWms + pushResultTo；结果经 lsp_quote_task.push_result_to 观测）
+
+common_deps:
+  - lsp_scp 主数据（lsp_carrier / lsp_carrier_strategy(+refs) / lsp_carrier_rate / lsp_carrier_zone / lsp_warehouse / lsp_address_suburb_postcode）
+  - services.lsp_quote 服务地址（config/base.yaml，dev=http://192.168.1.71:13100）
+  - database 只读断言连接（config/base.yaml，lsp_scp）
+
+# ─────────────────────────────────────────────
+# 模块与场景
+# ─────────────────────────────────────────────
+modules:
+  - id: M-A
+    name: 承运商选择与请求准入
+    value: 三种承运商入口（VIR/carrierIds/策略编码）正确解析，优先级口径明确
+    boundaries: 不含计费金额与推送；策略绑定关系以 lsp_carrier_strategy_refs 实查为准
+    depends_on: [lsp_carrier, lsp_carrier_strategy, lsp_carrier_strategy_refs]
+    priority: P0
+    scenarios:
+      - { id: S01, name: VIR 串选择承运商, type: 主流程, acs: [AC-01, AC-02] }
+      - { id: S02, name: 仅传 carrierIds 选择, type: 主流程, acs: [AC-03, AC-04] }
+      - { id: S03, name: 策略编码选择, type: 分支, acs: [AC-05, AC-06, AC-07] }
+      - { id: S04, name: 选择入口缺失或非法, type: 异常, acs: [AC-08, AC-09] }
+
+  - id: M-B
+    name: PRO 运费计算
+    value: AU.TGE.PRIORITY.PRO 按 PRO 价卡/zone/箱规精确可复算地计费
+    boundaries: 仅一票一件（calcMode=1）；箱规 22kg/120cm 仅约束 PRO；体积重不参与计价
+    depends_on: [lsp_carrier_rate, lsp_carrier_zone, lsp_warehouse]
+    priority: P0
+    scenarios:
+      - { id: S05, name: 单包裹基础计费（≤5kg）, type: 主流程, acs: [AC-10, AC-11] }
+      - { id: S06, name: 续重计费（>5kg）, type: 主流程, acs: [AC-12] }
+      - { id: S07, name: 多包裹一票一件, type: 分支, acs: [AC-13] }
+      - { id: S08, name: SKU 组包（包裹层全 0 / 包裹层有值）, type: 分支, acs: [AC-14, AC-15, AC-16] }
+      - { id: S09, name: 箱规与重量段边界, type: 边界, acs: [AC-17, AC-18] }
+
+  - id: M-C
+    name: 比价择优与响应契约
+    value: 两层择优结果与响应包装契约稳定，isBest 全局唯一
+    boundaries: 存量承运商金额不要求精确复算（沿用现有口径，仅验证参与择优）
+    depends_on: [M-B]
+    priority: P0
+    scenarios:
+      - { id: S10, name: 两层择优, type: 主流程, acs: [AC-19, AC-20] }
+      - { id: S11, name: 响应字段契约, type: 主流程, acs: [AC-21, AC-22] }
+
+  - id: M-D
+    name: 承运商过滤与整单失败
+    value: 无效承运商（超箱规/无价卡/无收件区域/超时）正确退出或整单失败
+    boundaries: 超箱规仅按 PRO 约束过滤；存量承运商超箱规口径本版本不验证；无价卡/无收件区域同三分支口径
+    depends_on: [lsp_carrier_rate, lsp_carrier_zone]
+    priority: P0
+    scenarios:
+      - { id: S12, name: 超箱规过滤, type: 分支, acs: [AC-23, AC-24] }
+      - { id: S13, name: 无价卡, type: 分支, acs: [AC-25, AC-26] }
+      - { id: S14, name: 无收件区域, type: 分支, acs: [AC-27] }
+      - { id: S15, name: 承运商超时, type: 异常, acs: [AC-28] }
+
+  - id: M-E
+    name: 参数校验与错误码
+    value: 非法请求被正确拦截，400/500 归类与落库口径明确
+    boundaries: msg 只断言非空不断言文案；warehouse>1 无校验（现状结果可能不正确）
+    depends_on: [M-A]
+    priority: P0
+    scenarios:
+      - { id: S16, name: 缺必填（code=400）, type: 异常, acs: [AC-29] }
+      - { id: S17, name: 空串/非法枚举/长度越界（code=500）, type: 异常, acs: [AC-30, AC-31, AC-32] }
+      - { id: S18, name: 包裹级校验, type: 异常, acs: [AC-33, AC-34, AC-35, AC-36, AC-37] }
+      - { id: S19, name: 主数据异常, type: 异常, acs: [AC-38, AC-39] }
+
+  - id: M-F
+    name: 落库契约与数据管理
+    value: 计费结果五表可追溯，成功/失败落库口径可断言，测试数据可清理
+    boundaries: cube/cube_weight 为快照断言；job_log 失败为软断言；package_code 系统生成不校验
+    depends_on: [M-B, M-C, database 只读连接]
+    priority: P0
+    scenarios:
+      - { id: S20, name: 成功路径落库必断, type: 主流程, acs: [AC-40, AC-41, AC-42, AC-43, AC-44] }
+      - { id: S21, name: 失败路径落库, type: 异常, acs: [AC-45, AC-46, AC-47] }
+      - { id: S22, name: 幂等与数据管理, type: 边界, acs: [AC-48, AC-49] }
+
+  - id: M-G
+    name: 结果推送
+    value: 计费结果按 isPushWms/pushResultTo 正确推送下游
+    boundaries: 接口直调仅覆盖 0/100；301/200/300 属业务流程链路；推送失败落库口径联调确认
+    depends_on: [M-F, SCP 推送环境]
+    priority: P1
+    scenarios:
+      - { id: S23, name: 推送控制, type: 分支, acs: [AC-50, AC-51, AC-52] }
+
+# ─────────────────────────────────────────────
+# 原子能力（全局唯一，AC-01~AC-52 连续编号）
+# ─────────────────────────────────────────────
+acs:
+  # ── M-A 承运商选择与请求准入 ──
+  - id: AC-01
+    module: M-A
+    scenario: S01
+    title: VIR 串双 ID（PRO+UBI）选中两承运商
+    priority: P0
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: lsp_carrier 中 PRO（CAR2025062611067266788）与 UBI（CAR1772558358570467346）均启用且有价卡
+      when: carrierStrategyCode="VIR|CAR2025062611067266788|CAR1772558358570467347" 发起合法询价
+      then: HTTP 200、code="200"；data 恰 2 行，bookingCarrierId 两值各出现 1 次，PRO 行运费可按价卡反算
+
+  - id: AC-02
+    module: M-A
+    scenario: S01
+    title: VIR 串单 ID（仅 PRO）合法计费
+    priority: P0
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: PRO 启用且有价卡
+      when: carrierStrategyCode="VIR|CAR2025062611067266788"（仅 1 个 ID，2026-11-27 确认合法）
+      then: HTTP 200；data 恰 1 行且 bookingCarrierId=CAR2025062611067266788，calcMode=1
+
+  - id: AC-03
+    module: M-A
+    scenario: S02
+    title: 仅传 carrierIds 不传策略码可正常计费
+    priority: P0
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: PRO 启用且有价卡
+      when: 不传 carrierStrategyCode，仅传 carrierIds=[PRO id]
+      then: HTTP 200 正常计费（@NotBlank 不拦截该场景，2026-11-27 确认）
+
+  - id: AC-04
+    module: M-A
+    scenario: S02
+    title: carrierIds 与策略码同传以 carrierIds 为准
+    priority: P1
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 策略码绑定承运商集合 ≠ carrierIds 列表
+      when: 两字段同传（carrierIds=[PRO id]，策略码指向不含 PRO 的集合）
+      then: 仅按 carrierIds 计费（data 仅 PRO 行），策略码被忽略
+
+  - id: AC-05
+    module: M-A
+    scenario: S03
+    title: 有效策略编码按绑定集合计费
+    priority: P1
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: lsp_carrier_strategy 存在策略（如 quote_price）且 lsp_carrier_strategy_refs 绑定非空集合
+      when: 仅传 carrierStrategyCode=该策略编码
+      then: data 行的 bookingCarrierId ⊆ 策略绑定集合（以 refs 实查为准）
+
+  - id: AC-06
+    module: M-A
+    scenario: S03
+    title: 策略编码不存在返回 500
+    priority: P1
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: —
+      when: carrierStrategyCode="not_exist_strategy"
+      then: HTTP 500、code="500"、msg 非空、不落任务行
+
+  - id: AC-07
+    module: M-A
+    scenario: S03
+    title: 策略绑定空集合返回 500
+    priority: P1
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 存在绑定 refs 为空的策略
+      when: carrierStrategyCode=该空绑定策略编码
+      then: HTTP 500、code="500"、不落任务行
+
+  - id: AC-08
+    module: M-A
+    scenario: S04
+    title: 承运商选择入口均未传或为空返回 500
+    priority: P1
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: —
+      when: carrierStrategyCode 与 carrierIds 均不传（或 carrierIds=[]）
+      then: HTTP 500、code="500"、不落任务行
+
+  - id: AC-09
+    module: M-A
+    scenario: S04
+    title: VIR 段非法返回 500
+    priority: P1
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: —
+      when: carrierStrategyCode 传 "VIR|" / "ABC|id" 等非法形态
+      then: HTTP 500、code="500"、不落任务行
+
+  # ── M-B PRO 运费计算 ──
+  - id: AC-10
+    module: M-B
+    scenario: S05
+    title: 单包裹 ≤5kg 基础计费可复算
+    priority: P0
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: BG03 发 1.15kg 单包裹（包裹层尺寸重量有值）到 Sydney NSW 2000，PRO 价卡在库
+      when: 仅询价 PRO
+      then: 计费重=ceil(1.15)=2kg，命中 min_weight<2≤max_weight 段 fee，shippingCost=round(fee×(1+0.2861),3)（fee/fuel 以 lsp_carrier_rate 实查反算）
+
+  - id: AC-11
+    module: M-B
+    scenario: S05
+    title: 收发 zone 双向映射并命中价卡
+    priority: P0
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: lsp_carrier_zone 存在 PRO 的收件 postcode→zone 与发件仓 postcode→zone 映射
+      when: 合法询价 PRO
+      then: to_zone=shipTo 邮编映射值、from_zone=仓库邮编映射值（同表推导，2026-11-27 确认），命中 from_zone+to_zone+重量段的价卡行；remark 所述段与反算一致
+
+  - id: AC-12
+    module: M-B
+    scenario: S06
+    title: 续重计费（>5kg）可复算
+    priority: P0
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 构造称重 6kg 包裹
+      when: 询价 PRO
+      then: 基础运费=round(fee+(6-5)×per_kilogram_fee,3)，shippingCost=round(基础运费×(1+fuel),3)，全程三位小数
+
+  - id: AC-13
+    module: M-B
+    scenario: S07
+    title: 多包裹一票一件逐包裹累加
+    priority: P0
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 2 个包裹（不同重量段）
+      when: 询价 PRO
+      then: 每包裹独立 ceil 计费重、独立匹配段、独立 round3 后累加，合计 shippingCost=Σ 单包裹运费（三位小数）
+
+  - id: AC-14
+    module: M-B
+    scenario: S08
+    title: 包裹层全 0 时按 SKU 组包
+    priority: P1
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 包裹层四字段全 0，内含 SKU 60×30×15×1.15 qty=2
+      when: 询价 PRO
+      then: 组包=长 max(60)、宽 max(30)、高累加(30)、重累加(2.3)、三维降序重排(60,30,30)，计费重=ceil(2.3)=3kg；qty>1 按 qty 个相同 SKU 参与
+
+  - id: AC-15
+    module: M-B
+    scenario: S08
+    title: 包裹层有值时取包裹层计费
+    priority: P1
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 包裹层尺寸重量有值且与 SKU 汇总不同
+      when: 询价 PRO
+      then: 计费重与箱规判定取包裹层值（优先包裹层），SKU 层不参与组包
+
+  - id: AC-16
+    module: M-B
+    scenario: S08
+    title: cube/cube_weight 落库按公式（快照）
+    priority: P2
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: SKU 60.5×30×15（2026-11-27 确认落库以公式为准）
+      when: 计费成功后查 lsp_quote_task_package / _package_sku
+      then: cube=round(60.5×30×15/1e6,3)=0.027，cube_weight=round(0.027×250,3)=6.75
+
+  - id: AC-17
+    module: M-B
+    scenario: S09
+    title: 箱规恰好边界可发运
+    priority: P1
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 包裹最长边=120cm（或三边和=120cm，或原始称重=22kg）
+      when: 询价 PRO
+      then: 不触发箱规过滤，PRO 正常出价（>120/22 才过滤，见 AC-23/24）
+
+  - id: AC-18
+    module: M-B
+    scenario: S09
+    title: 首续重分界（计费重=5kg / 6kg）
+    priority: P1
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 分别构造称重 5kg 与 6kg
+      when: 询价 PRO
+      then: 5kg → 基础运费=该段 fee（无续重）；6kg → fee+(6-5)×per_kilogram_fee
+
+  # ── M-C 比价择优与响应契约 ──
+  - id: AC-19
+    module: M-C
+    scenario: S10
+    title: 两层择优与 isBest 唯一性
+    priority: P0
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: PRO+UBI 均参与且有计费结果
+      when: 合法询价
+      then: 每承运商在 data 中仅 1 行（行级唯一键 bookingCarrierId+calcMode，2026-11-27 确认）；isBest=1 全局恰 1 行（最低运费），其余 isBest=2
+
+  - id: AC-20
+    module: M-C
+    scenario: S10
+    title: data 排序规则
+    priority: P1
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 多承运商报价
+      when: 合法询价
+      then: data[0] 为 isBest=1；其余按 shippingCost 升序；金额并列时按承运商计算顺序稳定排序
+
+  - id: AC-21
+    module: M-C
+    scenario: S11
+    title: PRO 报价行字段契约
+    priority: P0
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: PRO 参与计费并出现在 data
+      when: 合法询价
+      then: PRO 行 calcMode=1、canShipping=true、bookingCarrierCalc="1"、bookingCarrierId=CAR2025062611067266788、bookingCarrierCode=AU.TGE.PRIORITY.PRO
+
+  - id: AC-22
+    module: M-C
+    scenario: S11
+    title: 响应包装与暂未启用字段契约
+    priority: P1
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 成功计费
+      when: 合法询价
+      then: 包装字段 code="200"/msg="success"/success=true 恒在（tc/tp/hasMore 不断言值）；choiceShippingCost/shippingCostWithTax/surcharge=null；响应不回显 requestId/orderCode
+
+  # ── M-D 承运商过滤与整单失败 ──
+  - id: AC-23
+    module: M-D
+    scenario: S12
+    title: PRO 超箱规时被过滤（多承运商）
+    priority: P0
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 包裹超 PRO 箱规（最长边>120 或三边和>120 或称重>22kg），箱规仅约束 PRO（2026-11-27 确认）
+      when: VIR 双 ID（PRO+UBI）询价
+      then: data 无 PRO 行；UBI 正常报价并参与择优；isBest=1 恰 1 行
+
+  - id: AC-24
+    module: M-D
+    scenario: S12
+    title: 仅 PRO 参与且超箱规整单失败
+    priority: P0
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 包裹超 PRO 箱规，仅 PRO 参与
+      when: 询价
+      then: HTTP 500、code="500"、msg 非空；lsp_quote_task 落 1 行 status=300
+
+  - id: AC-25
+    module: M-D
+    scenario: S13
+    title: 多承运商其一无价卡被过滤
+    priority: P1
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 构造无价卡的承运商与正常承运商同询
+      when: 询价
+      then: 无价卡承运商不出现在 data，其余正常择优
+
+  - id: AC-26
+    module: M-D
+    scenario: S13
+    title: 仅 1 承运商无价卡整单失败
+    priority: P1
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 仅无价卡承运商参与
+      when: 询价
+      then: HTTP 500、code="500"；任务落 status=300；job_log 有 failed_reason（软断言）
+
+  - id: AC-27
+    module: M-D
+    scenario: S14
+    title: 无收件区域按三分支口径
+    priority: P1
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 派件地址在 lsp_carrier_zone 无 PRO 记录（如 country=US 或 suburb+state+postcode 不匹配）
+      when: 询价
+      then: 仅 PRO 参与 → HTTP 500、任务落 status=300；多承运商参与 → 过滤 PRO 其余正常
+
+  - id: AC-28
+    module: M-D
+    scenario: S15
+    title: 承运商超时整单失败
+    priority: P2
+    automatable: false
+    requirement_id: REQ-001
+    acceptance:
+      given: 任一承运商计费耗时超过 30s（nacos 配置，本接口统一 30s）
+      when: 多承运商询价
+      then: 整单 HTTP 500（不按承运商过滤）。共享环境无法构造慢承运商 → 人工/专项验证，不进自动化
+
+  # ── M-E 参数校验与错误码 ──
+  - id: AC-29
+    module: M-E
+    scenario: S16
+    title: 缺必填返回 HTTP 200 + code=400
+    priority: P0
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: —
+      when: 分别缺失 ownerId / orderCode / shipTo / warehouse 及嵌套必填子字段（null 或缺失）
+      then: HTTP 200、code="400"、msg 非空（形如 "<字段> must not null"，不断言文案）、success=false、data=null；该 request_id 任务总数=0
+
+  - id: AC-30
+    module: M-E
+    scenario: S17
+    title: 必填字段传空串返回 500
+    priority: P0
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: —
+      when: ownerId/orderCode/嵌套必填字段传 ""
+      then: HTTP 500、code="500"（非 400，2026-11-27 确认）、不落任务行
+
+  - id: AC-31
+    module: M-E
+    scenario: S17
+    title: 非法枚举值返回 500
+    priority: P1
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: —
+      when: isPushWms=300（合法 100/200）或 pushResultTo=999（合法 0/100/301/200/300）
+      then: HTTP 500、code="500"、不落任务行
+
+  - id: AC-32
+    module: M-E
+    scenario: S17
+    title: 长度越界返回 500
+    priority: P1
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: —
+      when: orderCode 传 33 字符（上限 32）/ requestId 传 65 字符（上限 64）/ suburb 传 256 字符（上限 255）
+      then: HTTP 500、code="500"、不落任务行
+
+  - id: AC-33
+    module: M-E
+    scenario: S18
+    title: packageCode 同请求重复返回 500
+    priority: P0
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: —
+      when: 同一请求内两个包裹 packageCode 相同
+      then: HTTP 500、code="500"、不落任务行
+
+  - id: AC-34
+    module: M-E
+    scenario: S18
+    title: 包裹层四字段部分为 0 返回 500
+    priority: P1
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: —
+      when: 包裹层 length/width/height/weight 部分为 0（如 length=60 其余 0）
+      then: HTTP 500、code="500"、不落任务行
+
+  - id: AC-35
+    module: M-E
+    scenario: S18
+    title: 尺寸/重量传负数返回 500
+    priority: P1
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: —
+      when: 包裹层或 SKU 层尺寸/重量传负数（如 weight=-5）
+      then: HTTP 500、code="500"（2026-11-27 确认）、不落任务行
+
+  - id: AC-36
+    module: M-E
+    scenario: S18
+    title: qty=0 或缺失返回 500
+    priority: P1
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: —
+      when: items[].qty 传 0 或缺失
+      then: HTTP 500、code="500"（qty 必须 >0，2026-11-27 确认）、不落任务行
+
+  - id: AC-37
+    module: M-E
+    scenario: S18
+    title: warehouse 数组 >1 系统不校验（现状记录）
+    priority: P2
+    automatable: false
+    requirement_id: REQ-001
+    acceptance:
+      given: 接口声明仅支持单仓
+      when: warehouse 传 2 个仓
+      then: 系统不报错但计费结果可能不正确（2026-11-27 确认）——无稳定预期，不设计断言用例，仅记录现状；用例一律单仓
+
+  - id: AC-38
+    module: M-E
+    scenario: S19
+    title: 未知仓库返回 500 且任务落 status=300
+    priority: P0
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: warehouseCode 不在 lsp_warehouse（如 "BG99"）
+      when: 询价
+      then: HTTP 500、code="500"；lsp_quote_task 落 1 行 status=300、predict_price=0、predict_carrier_code 为空
+
+  - id: AC-39
+    module: M-E
+    scenario: S19
+    title: carrierId 不存在返回 500 且不落行
+    priority: P0
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: —
+      when: VIR 段或 carrierIds 含不存在的 carrierId（单传或混合传均整单失败）
+      then: HTTP 500、code="500"（2026-11-27 确认）；该 request_id 任务总数=0（不落行）
+
+  # ── M-F 落库契约与数据管理 ──
+  - id: AC-40
+    module: M-F
+    scenario: S20
+    title: lsp_quote_task 成功落库必断
+    priority: P0
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 成功计费（PRO 场景）
+      when: 按 request_id 查 lsp_quote_task
+      then: 恰 1 行；status=200；predict_price>0；predict_carrier_code 非空；predict_calc_mode=1；request_id/order_code/warehouse_code 与请求一致
+
+  - id: AC-41
+    module: M-F
+    scenario: S20
+    title: lsp_quote_task_address 恰 2 行
+    priority: P0
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 成功计费
+      when: 按 quote_task_id 查地址表
+      then: 恰 2 行：type=100（发件，postcode=仓库邮编）与 type=200（收件，postcode=派件邮编）各 1 行；state 传全称时落库为简称（如 "New South Wales"→NSW）
+
+  - id: AC-42
+    module: M-F
+    scenario: S20
+    title: lsp_quote_task_package 落库口径
+    priority: P0
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 成功计费
+      when: 按 quote_task_id 查包裹表
+      then: 包裹层有值时行数=请求包裹数、尺寸/重量与请求一致（三位小数）；包裹层全 0 自动组包时行数≥1、package_code 以系统生成为准不校验
+
+  - id: AC-43
+    module: M-F
+    scenario: S20
+    title: lsp_quote_task_package_sku 落库口径
+    priority: P0
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 成功计费
+      when: 经 quote_task_package_id 关联查 SKU 表
+      then: 行数=请求 SKU 明细行数；sku/qty 与请求一致
+
+  - id: AC-44
+    module: M-F
+    scenario: S20
+    title: lsp_quote_task_job_log 成功口径
+    priority: P0
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 成功计费
+      when: 按 quote_task_id 查 job_log
+      then: action=calc 至少 1 行；成功场景 job_log.status=300（独立枚举，2026-11-27 确认，非任务表口径）
+
+  - id: AC-45
+    module: M-F
+    scenario: S21
+    title: 计费失败落 1 行 status=300
+    priority: P0
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 触发计费失败（AC-24/26/27/38 类）
+      when: 按 request_id 查 lsp_quote_task
+      then: 落 1 行：status=300、predict_price=0、predict_carrier_code 为空（断言成功任务数=0 + 该失败行存在）
+
+  - id: AC-46
+    module: M-F
+    scenario: S21
+    title: 参数校验拒绝不落任务行
+    priority: P1
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 触发 400/500 参数校验拦截（AC-29~36 类）
+      when: 按 request_id 查 lsp_quote_task
+      then: 任务总数=0（进入计费前拦截）
+
+  - id: AC-47
+    module: M-F
+    scenario: S21
+    title: 失败任务 job_log 软断言
+    priority: P2
+    automatable: partial
+    requirement_id: REQ-001
+    acceptance:
+      given: 计费失败任务
+      when: 查 lsp_quote_task_job_log
+      then: 若有记录则 status=400 且 failed_reason 非空；写入时机有差异风险，只查询记录不判失败（软断言）
+
+  - id: AC-48
+    module: M-F
+    scenario: S22
+    title: 接口不做幂等，重复调用生成独立任务
+    priority: P1
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 完全相同的合法请求（同 requestId/orderCode）
+      when: 连续调用 2 次
+      then: lsp_quote_task 生成 2 行（不同 quote_task_id），requestId 不去重、不复用结果
+
+  - id: AC-49
+    module: M-F
+    scenario: S22
+    title: 测试数据唯一键与清理脚手架
+    priority: P2
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: 用例数据规范
+      when: 用例生成 order_code=TESTSO+唯一后缀（request_id 前缀 SAC，上界用例 R*64）
+      then: 按 §9.3.3 清理 SQL（外键顺序 sku→package→job_log→address→task）可在跑后清空本次数据；清理为人工/定时任务，脚本只读
+
+  # ── M-G 结果推送 ──
+  - id: AC-50
+    module: M-G
+    scenario: S23
+    title: 默认不推送
+    priority: P1
+    automatable: partial
+    requirement_id: REQ-001
+    acceptance:
+      given: —
+      when: isPushWms=200（或缺省）且 pushResultTo=0
+      then: 计费正常完成，无下游推送（push_result_to 无推送成功标记；观测口径联调确认后可转硬断言）
+
+  - id: AC-51
+    module: M-G
+    scenario: S23
+    title: isPushWms=100 + pushResultTo=100 推送 SCP（旧值兼容）
+    priority: P1
+    automatable: partial
+    requirement_id: REQ-001
+    acceptance:
+      given: 测试环境推送链路可用（挡板/影子接收待确认）
+      when: isPushWms=100、pushResultTo=100（旧值，等同 301 推 SCP，2026-11-26 确认）
+      then: 计费任务正常落库且 lsp_quote_task.push_result_to 记录推送结果（软断言；推送失败落库口径联调确认，Q-003/Q-004）
+
+  - id: AC-52
+    module: M-G
+    scenario: S23
+    title: pushResultTo=0 时不推送
+    priority: P2
+    automatable: true
+    requirement_id: REQ-001
+    acceptance:
+      given: —
+      when: isPushWms=100 且 pushResultTo=0
+      then: 不推送（"0 表示不推送"），任务正常落库
+
+# ─────────────────────────────────────────────
+# 待确认清单（均为低级，不阻塞 design-testcases）
+# ─────────────────────────────────────────────
+pending_confirmations:
+  - { id: Q-001, level: 低, item: 失败响应是否恒带 tc/tp/hasMore（评审 R-016 遗留）, owner: 后端, affects: AC-29~36/38/39 第二层断言写法 }
+  - { id: Q-002, level: 低, item: remark 文案是否纳入断言（评审 R-017 遗留）, owner: 产品, affects: AC-22 }
+  - { id: Q-003, level: 低, item: 推送失败时 lsp_quote_task.status 是否仍为 200, owner: 后端（联调）, affects: AC-51 断言强度 }
+  - { id: Q-004, level: 低, item: 测试环境有无 SCP 挡板/影子接收, owner: 测试+运维, affects: AC-50/51 自动化方式 }
+  - { id: Q-005, level: 低, item: 能否经 mock 构造慢承运商（当前按人工验证）, owner: 后端+测试, affects: AC-28 }

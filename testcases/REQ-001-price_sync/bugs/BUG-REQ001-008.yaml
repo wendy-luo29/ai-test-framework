@@ -1,0 +1,101 @@
+bug_id: BUG-REQ001-008
+title: order_code 落库追加序号后缀：文档上界 32 实际不可用（>24 即报错），且 DB 驱动异常信息透出到 msg
+status: 待确认
+severity: S3
+priority: P2
+requirement: REQ-001
+discovered_version: commit 8743554 / master（工作区未提交：tests/api/test_quote_price_sync.py 等）
+reporter: wendy-luo29
+reported_at: 2026-11-30 10:05
+reproduce_command: python -m pytest "tests/api/test_quote_price_sync.py::test_length_overflow" -q
+environment:
+  name: 测试（dev）
+  base_url: http://192.168.1.71:13100
+  deploy_version: 未获取
+api:
+  method: POST
+  path: /quote/price_sync
+request:
+  headers:
+    Content-Type: application/json
+  body:
+    requestId: SAC20261130095209142772
+    ownerId: BG
+    orderCode: TESTSO20261130095209142772
+    carrierStrategyCode: VIR|CAR2025062611067266788
+    shipTo:
+      country: AU
+      state: NSW
+      suburb: Haymarket
+      postcode: '2000'
+      address1: 456 George Street
+      address2: ''
+    warehouse:
+    - warehouseCode: BG03
+      shipmentCode: TESTBG20261130095209142772
+      country: AU
+      state: VIC
+      suburb: Maidstone
+      postcode: '3012'
+      address1: C 35-77 Emu Road
+      packages:
+      - length: 60.5
+        width: 30
+        height: 15
+        weight: 1.15
+        items:
+        - sku: SKU-WIDGET-AU-001
+          qty: 1
+          length: 60.5
+          width: 30
+          height: 15
+          weight: 1.15
+        packageCode: QTP20261130095209142772-001
+    isPushWms: 200
+    pushResultTo: 0
+    shippingType: 100
+    closePoboxCheck: 200
+response:
+  status: 200
+  elapsed: —
+  body:
+    code: '400'
+    msg: '
+
+      ### Error updating database.  Cause: com.mysql.cj.jdbc.exceptions.MysqlDataTruncation: Data truncation: Data too long
+      for column ''order_code'' at row '
+    note: 'msg 原文透出 "### Error updating database. Cause: com.mysql.cj...MysqlDataTruncation: Data truncation: Data too long
+      for column ''order_code''"'
+  request_id: ''
+  log: reports/bugs/attachments/BUG-REQ001-004a-ordercode-26chars.json
+expected:
+  ac: AC-10 / AC-32（SC-01）
+  rule: 需求 §2.2：orderCode 最大长度 32（JSON+DB varchar(32) 一致）；§6：msg 为非空业务错误信息（不应透出驱动异常）
+  actual_vs_expected: 26 字符（文档上界内）即触发 Data truncation，且异常原文透出
+related_cases:
+- case_id: TC-QPS-008
+  title: 基础计费双 zone（orderCode 上界）
+  ac: AC-10, AC-11
+  priority: P0
+  source: testcases/lsp_quote/price_sync.yaml
+- case_id: TC-QPS-030
+  title: 长度越界 → 500
+  ac: AC-32
+  priority: P1
+  source: testcases/lsp_quote/price_sync.yaml
+attachments:
+- reports/bugs/attachments/BUG-REQ001-004a-ordercode-26chars.json
+- reports/bugs/attachments/BUG-REQ001-004b-ordercode-33chars.json
+analysis:
+  phenomenon: 落库 order_code = 入参 + "-<序号>"（约 7 字符，如 TS-001-000027）；输入 >24 字符即 DB 截断异常
+  direct_cause: 落库前对 order_code 追加序号后缀且未做长度预校验；DB 异常未包装直接透出
+  root_cause: 后缀规则未记载于文档（§2.2 称 JSON+DB 均为 32），且缺少入参长度预校验与异常包装
+  evidence: 2026-11-27 直调探针 + 2026-11-30 探针复现（26/33 字符均 DataTruncation）；DB 实查 order_code varchar(32)、现网最大长度 32
+  pending: 确认后缀规则的业务目的与保留口径（补文档 or 移除后缀）
+impact:
+  scope: orderCode 长度 25~32 的合法入参（按文档可传却必然失败）；异常信息泄露内部栈结构
+  frequency: 稳定复现：2026-11-27 首轮 + 2026-11-30 复跑一致（pytest 断言与独立探针双路径）
+  related: 订单号契约、错误信息规范
+suggestion:
+  fix: ① 文档补记后缀规则并把有效上界改为 24/25（或移除后缀）；② 入参长度预校验返回业务错误信息，禁止透出驱动异常
+  regression: TC-QPS-008/030

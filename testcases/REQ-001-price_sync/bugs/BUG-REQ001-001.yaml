@@ -1,0 +1,127 @@
+bug_id: BUG-REQ001-001
+title: 同一请求 packageCode 重复未被校验，重复包裹照常计费
+status: 新建
+severity: S2
+priority: P1
+requirement: REQ-001
+discovered_version: commit 8743554 / master（工作区未提交：tests/api/test_quote_price_sync.py 等）
+reporter: wendy-luo29
+reported_at: 2026-11-30 10:05
+reproduce_command: python -m pytest "tests/api/test_quote_price_sync.py::test_package_code_dup" -q
+environment:
+  name: 测试（dev）
+  base_url: http://192.168.1.71:13100
+  deploy_version: 未获取
+api:
+  method: POST
+  path: /quote/price_sync
+request:
+  headers:
+    Content-Type: application/json
+  body:
+    requestId: SAC20261130095209205775
+    ownerId: BG
+    orderCode: TESTSO202611300952092057
+    carrierStrategyCode: VIR|CAR2025062611067266788
+    shipTo:
+      country: AU
+      state: NSW
+      suburb: Haymarket
+      postcode: '2000'
+      address1: 456 George Street
+      address2: ''
+    warehouse:
+    - warehouseCode: BG03
+      shipmentCode: TESTBG20261130095209205775
+      country: AU
+      state: VIC
+      suburb: Maidstone
+      postcode: '3012'
+      address1: C 35-77 Emu Road
+      packages:
+      - length: 60.5
+        width: 30
+        height: 15
+        weight: 1.15
+        items:
+        - sku: SKU-WIDGET-AU-001
+          qty: 1
+          length: 60.5
+          width: 30
+          height: 15
+          weight: 1.15
+        packageCode: QTP20261130095209205775-001
+      - length: 50
+        width: 40
+        height: 30
+        weight: 10.4
+        items:
+        - sku: SKU-WIDGET-AU-001
+          qty: 1
+          length: 60
+          width: 30
+          height: 15
+          weight: 1.15
+        packageCode: QTP20261130095209205775-001
+    isPushWms: 200
+    pushResultTo: 0
+    shippingType: 100
+    closePoboxCheck: 200
+response:
+  status: 200
+  elapsed: —
+  body:
+    code: '200'
+    msg: ''
+    success: true
+    data_rows: 1
+    PRO_row:
+      calcMode: 1
+      canShipping: true
+      agentCode: ubi
+      agentName: UBI
+      channelCode: toll
+      channelName: Team Global Express
+      carrierCode: AU.TGE.PRIORITY.PRO
+      carrierName: UBI Team Global Express Priority
+      bookingCarrierId: CAR2025062611067266788
+      bookingCarrierCode: ubi-toll-AU.TGE.PRIORITY.PRO
+      bookingCarrierCalc: '1'
+      remark: "Only 1 Package:QTP20261130095209205775-001\n[ShipmentCost:26.956BaseFreight:15.52\tNo service charge.\tSurcharge:\
+        \ 0.0()\tOnforwarding:0.0\tHandlerFee: 0.0\tFuel:4.44\tTax:1.996\tExtra:5.0]\nPackage:QTP20261130095209205775-001\n\
+        [ShipmentCost:41.16BaseFreight:25.56\tNo service charge.\tSurcharge: 0.0()\tOnforwarding:0.0\tHandlerFee: 0.0\tFuel:7.313\t\
+        Tax:3.287\tExtra:5.0]\n"
+      shippingCost: 52.833
+      choiceShippingCost: null
+      shippingCostWithTax: 58.116
+      surcharge: 0.0
+      closePoboxCheck: 200
+      isBest: 1
+    note: 2026-11-27 复现（PRO+UBI 双承运商重复 packageCode 仍出 2 行报价 25.151/52.833）
+  request_id: ''
+  log: reports/.skill-workspaces/20261127_133211/output/pytest_quote_run3b.log
+expected:
+  ac: AC-33
+  rule: 需求 §2.5：packageCode 同一请求内唯一，重复按参数校验失败（HTTP 500）
+  actual_vs_expected: 预期 HTTP 500 拒绝，实际 HTTP 200 成功计费
+related_cases:
+- case_id: TC-QPS-031
+  title: packageCode 重复 → 500
+  ac: AC-33
+  priority: P0
+  source: testcases/lsp_quote/price_sync.yaml
+attachments:
+- reports/bugs/attachments/BUG-REQ001-007-dup-packageCode.json
+analysis:
+  phenomenon: 两包裹 packageCode 相同，接口正常返回报价并落库
+  direct_cause: 请求校验层未实现 packageCode 唯一性校验
+  root_cause: 需求 §2.5 的唯一性校验分支缺失，重复包裹均参与计费与落库
+  evidence: pytest xfail D-07（2026-11-27/11-30 稳定）；探针 code=200 出价成功（见附件）
+  pending: 无
+impact:
+  scope: 任意同请求重复 packageCode 的订单；重复包裹均计费，下游按包裹号对账/申报会错位
+  frequency: 稳定复现：2026-11-27 首轮 + 2026-11-30 复跑一致（pytest 断言与独立探针双路径）
+  related: 报价计费、包裹落库、下游对账
+suggestion:
+  fix: 进入计费前对 warehouse[].packages[].packageCode 做请求内唯一性校验，重复按 §6 返回 500 拒绝
+  regression: TC-QPS-031（xfail 自动转 PASS）

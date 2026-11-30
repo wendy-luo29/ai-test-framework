@@ -1,0 +1,113 @@
+bug_id: BUG-REQ001-002
+title: 未知仓库 BG99 未判失败：成功出价且未落 status=300 失败行
+status: 新建
+severity: S2
+priority: P1
+requirement: REQ-001
+discovered_version: commit 8743554 / master（工作区未提交：tests/api/test_quote_price_sync.py 等）
+reporter: wendy-luo29
+reported_at: 2026-11-30 10:05
+reproduce_command: python -m pytest "tests/api/test_quote_price_sync.py::test_unknown_warehouse" -q
+environment:
+  name: 测试（dev）
+  base_url: http://192.168.1.71:13100
+  deploy_version: 未获取
+api:
+  method: POST
+  path: /quote/price_sync
+request:
+  headers:
+    Content-Type: application/json
+  body:
+    requestId: SAC20261130095026740223
+    ownerId: BG
+    orderCode: TESTSO202611300950267402
+    carrierStrategyCode: ''
+    shipTo:
+      country: AU
+      state: NSW
+      suburb: Haymarket
+      postcode: '2000'
+      address1: 456 George Street
+      address2: ''
+    warehouse:
+    - warehouseCode: BG99
+      shipmentCode: TESTBG20261130095026740223
+      country: AU
+      state: VIC
+      suburb: Maidstone
+      postcode: '3012'
+      address1: C 35-77 Emu Road
+      packages:
+      - length: 60.5
+        width: 30
+        height: 15
+        weight: 1.15
+        items:
+        - sku: SKU-WIDGET-AU-001
+          qty: 1
+          length: 60.5
+          width: 30
+          height: 15
+          weight: 1.15
+        packageCode: QTP20261130095026740223-001
+    isPushWms: 200
+    pushResultTo: 0
+    shippingType: 100
+    closePoboxCheck: 200
+    carrierIds:
+    - CAR2025062611067266788
+response:
+  status: 200
+  elapsed: 3.10s
+  body:
+    code: '200'
+    msg: ''
+    success: true
+    PRO_row:
+      calcMode: 1
+      canShipping: true
+      agentCode: ubi
+      agentName: UBI
+      channelCode: toll
+      channelName: Team Global Express
+      carrierCode: AU.TGE.PRIORITY.PRO
+      carrierName: UBI Team Global Express Priority
+      bookingCarrierId: CAR2025062611067266788
+      bookingCarrierCode: ubi-toll-AU.TGE.PRIORITY.PRO
+      bookingCarrierCalc: '1'
+      remark: "Only 1 Package:QTP20261130095026740223-001\n[ShipmentCost:26.956BaseFreight:15.52\tNo service charge.\tSurcharge:\
+        \ 0.0()\tOnforwarding:0.0\tHandlerFee: 0.0\tFuel:4.44\tTax:1.996\tExtra:5.0]\n"
+      shippingCost: 19.96
+      choiceShippingCost: null
+      shippingCostWithTax: 21.956
+      surcharge: 0.0
+      closePoboxCheck: 200
+      isBest: 1
+  request_id: ''
+  log: reports/.skill-workspaces/20261127_133211/output/pytest_quote_run3b.log
+expected:
+  ac: AC-38 / AC-45（版本说明 AC-06，发版前置）
+  rule: 需求 §9.2/§7.2：warehouseCode 不在 lsp_warehouse 时按计费失败处理 → HTTP 500 + lsp_quote_task 落 1 行 status=300、predict_price=0
+  actual_vs_expected: 预期 500 + 落失败行，实际 200 成功出价且无任务行
+related_cases:
+- case_id: TC-QPS-036
+  title: 未知仓库 BG99 → 500 + status=300
+  ac: AC-38, AC-45
+  priority: P0
+  source: testcases/lsp_quote/price_sync.yaml
+attachments:
+- reports/bugs/attachments/BUG-REQ001-018-unknown-warehouse.json
+analysis:
+  phenomenon: warehouseCode=BG99（lsp_warehouse 无记录）仍返回 PRO 正常报价
+  direct_cause: 未校验仓库主数据存在性
+  root_cause: 需求 §9.2 准入校验（读 lsp_warehouse）未实现，未知仓库未按计费失败分支处理
+  evidence: lsp_warehouse 无 BG99（SQL 实查）；pytest xfail D-18（2026-11-27/11-30 稳定）；status=300 失败行不存在
+  pending: 无
+impact:
+  scope: 任意未建仓 warehouseCode；错误报价继续流转，发版口径 AC-06 阻塞
+  frequency: 稳定复现：2026-11-27 首轮 + 2026-11-30 复跑一致（pytest 断言与独立探针双路径）
+  related: 报价计费、仓库主数据
+suggestion:
+  fix: 计费前校验 lsp_warehouse，未命中按计费失败：HTTP 500 + 落 status=300 行
+  regression: TC-QPS-036；发版口径 AC-06 回归

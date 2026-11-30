@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import pytest
 
-from config.config_loader import get_config
+from api_clients.lsp_quote.price_sync_client import PriceSyncClient
+from config.config_loader import get_config, get_module_config, get_service_url
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -22,3 +23,29 @@ def require_api_environment():
             f"请在 config/base.yaml 填写该环境地址，或把 config/env.yaml 的 env 改到已配置环境。",
             pytrace=False,
         )
+
+
+# ──────────────────────────────────────────────────────────
+# LspQuote / quote price_sync（REQ-001）
+# 配置来源：config/base.yaml + env.yaml + config/lsp_quote/price_sync.yaml
+# ──────────────────────────────────────────────────────────
+
+
+@pytest.fixture(scope="session")
+def quote_config(config):
+    """模块+功能级配置（承运商注册表、夹具、仓库白名单、路径、超时）。"""
+    return get_module_config("lsp_quote", "price_sync")
+
+
+@pytest.fixture()
+def quote_client(config, quote_config):
+    """Transport-only client for POST /quote/price_sync."""
+    base_url = get_service_url("lsp_quote", config)
+    timeout = quote_config.get("api_timeout") or config.get("api_timeout")
+    client = PriceSyncClient(
+        base_url,
+        timeout=float(timeout),
+        path=quote_config["price_sync_path"],
+    )
+    yield client
+    client.close()

@@ -1,0 +1,79 @@
+{
+  "_comment": "REQ-001 price_sync 夹具库：仅静态形状（地址/包裹/SKU），承运商 id 由 config/lsp_quote/price_sync.yaml 提供，费率与 zone 由 DB 反算，金额禁止写在此处",
+  "base_payload": {
+    "requestId": "",
+    "ownerId": "BG",
+    "orderCode": "",
+    "carrierStrategyCode": "",
+    "shipTo": {
+      "country": "AU",
+      "state": "NSW",
+      "suburb": "Haymarket",
+      "postcode": "2000",
+      "address1": "456 George Street",
+      "address2": ""
+    },
+    "warehouse": [
+      {
+        "warehouseCode": "BG03",
+        "shipmentCode": "",
+        "country": "AU",
+        "state": "VIC",
+        "suburb": "Maidstone",
+        "postcode": "3012",
+        "address1": "C 35-77 Emu Road",
+        "packages": []
+      }
+    ],
+    "isPushWms": 200,
+    "pushResultTo": 0,
+    "shippingType": 100,
+    "closePoboxCheck": 200
+  },
+  "ship_to": {
+    "sydney_2000": {
+      "country": "AU", "state": "NSW", "suburb": "Haymarket", "postcode": "2000",
+      "address1": "456 George Street", "address2": ""
+    },
+    "melbourne_3000": {
+      "country": "AU", "state": "VIC", "suburb": "Melbourne", "postcode": "3000",
+      "address1": "1 Collins Street", "address2": ""
+    },
+    "darwin_0801": {
+      "country": "AU", "state": "NT", "suburb": "Darwin", "postcode": "0801",
+      "address1": "1 Smith Street", "address2": ""
+    },
+    "us_10001": {
+      "country": "US", "state": "NY", "suburb": "New York", "postcode": "10001",
+      "address1": "350 5th Avenue", "address2": ""
+    }
+  },
+  "sku": {
+    "std": {"sku": "SKU-WIDGET-AU-001", "qty": 1, "length": 60.5, "width": 30, "height": 15, "weight": 1.15},
+    "pack60x30x15_qty1": {"sku": "SKU-WIDGET-AU-001", "qty": 1, "length": 60, "width": 30, "height": 15, "weight": 1.15},
+    "pack60x30x15_qty2": {"sku": "SKU-WIDGET-AU-001", "qty": 2, "length": 60, "width": 30, "height": 15, "weight": 1.15},
+    "multi_a": {"sku": "SKU-MULTI-A", "qty": 1, "length": 50, "width": 30, "height": 20, "weight": 1.0},
+    "multi_b": {"sku": "SKU-MULTI-B", "qty": 1, "length": 40, "width": 25, "height": 15, "weight": 1.5}
+  },
+  "package": {
+    "std_1p15": {"length": 60.5, "width": 30, "height": 15, "weight": 1.15, "items": ["std"]},
+    "light_0p99": {"length": 60.5, "width": 30, "height": 15, "weight": 0.99, "items": ["std"]},
+    "zero_layer_qty2": {"length": 0, "width": 0, "height": 0, "weight": 0, "items": ["pack60x30x15_qty2"]},
+    "zero_layer_multi_sku": {"length": 0, "width": 0, "height": 0, "weight": 0, "items": ["multi_a", "multi_b"]},
+    "layer_50x40x20_3p2": {"length": 50, "width": 40, "height": 20, "weight": 3.2, "items": ["std"]},
+    "girth_119p98": {"length": 60, "width": 40, "height": 19.98, "weight": 1.15, "items": ["pack60x30x15_qty1"]},
+    "girth_120p00": {"length": 60, "width": 40, "height": 20, "weight": 2.99, "items": ["pack60x30x15_qty1"]},
+    "girth_120p01": {"length": 60, "width": 40, "height": 20.01, "weight": 1.15, "items": ["pack60x30x15_qty1"]},
+    "edge_120p00": {"length": 120, "width": 10, "height": 10, "weight": 1.15, "items": ["pack60x30x15_qty1"]},
+    "edge_121p00": {"length": 121, "width": 10, "height": 10, "weight": 1.15, "items": ["pack60x30x15_qty1"]},
+    "weight_21p99": {"length": 30, "width": 30, "height": 30, "weight": 21.99, "items": ["pack60x30x15_qty1"]},
+    "weight_22p00": {"length": 30, "width": 30, "height": 30, "weight": 22.0, "items": ["pack60x30x15_qty1"]},
+    "weight_22p01": {"length": 30, "width": 30, "height": 30, "weight": 22.01, "items": ["pack60x30x15_qty1"]},
+    "weight_5p00": {"length": 30, "width": 30, "height": 30, "weight": 5.0, "items": ["pack60x30x15_qty1"]},
+    "weight_5p01": {"length": 30, "width": 30, "height": 30, "weight": 5.01, "items": ["pack60x30x15_qty1"]},
+    "weight_6p01": {"length": 30, "width": 30, "height": 30, "weight": 6.01, "items": ["pack60x30x15_qty1"]},
+    "weight_10p40": {"length": 50, "width": 40, "height": 30, "weight": 10.4, "items": ["pack60x30x15_qty1"]},
+    "partial_zero": {"length": 60, "width": 0, "height": 0, "weight": 0, "items": ["std"]},
+    "negative_weight": {"length": 30, "width": 30, "height": 30, "weight": -5, "items": ["pack60x30x15_qty1"]}
+  }
+}

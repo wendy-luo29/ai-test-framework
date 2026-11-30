@@ -1,0 +1,57 @@
+bug_id: BUG-REQ001-009
+title: 文档缺记载：min_fee（最低收费）按承运商计费公式适用（新增承运商 PRO 不适用）
+status: 待确认
+severity: S4
+priority: P3
+requirement: REQ-001
+discovered_version: commit 8743554 / master（工作区未提交：tests/api/test_quote_price_sync.py 等）
+reporter: wendy-luo29
+reported_at: 2026-11-30 10:05
+reproduce_command: python -m pytest "tests/api/test_quote_price_sync.py::test_vir_two_carriers_two_layer_best" -q
+environment:
+  name: 测试（dev）
+  base_url: http://192.168.1.71:13100
+  deploy_version: 未获取
+api:
+  method: POST
+  path: /quote/price_sync
+request:
+  headers:
+    Content-Type: application/json
+  body: PRO+UBI 1.15kg 单包裹（VIR|CAR2025062611067266788|CAR1772558358570467347）
+response:
+  status: 200
+  elapsed: —
+  body:
+    UBI 行:
+      shippingCost: 19.074
+      remark: BaseFreight:14.76（=min_fee，高于 fee 计算值 11.83）
+      DB: 'lsp_carrier_rate: fee=11.83, per_kilogram_fee=0.35, min_fee=14.76, fuel_rate=0.2923'
+  request_id: ''
+  log: reports/.skill-workspaces/20261127_133211/output/pytest_quote_run5.log
+expected:
+  ac: AC-02 反算口径
+  rule: 需求 §7.1：min_fee 是否参与基础运费计算**取决于各承运商自己的计费公式/价卡配置**（参与时 BaseFreight=max(计算值,min_fee)，如 UBI=14.76 生效）；**本轮新增承运商 AU.TGE.PRIORITY.PRO
+    不适用最低运费**（各段 min_fee=0，2026-11-30 确认）；已于 2026-11-30 补记 §7.1 附注
+  actual_vs_expected: 实际 BaseFreight = max(fee 计算值, min_fee)，按文档公式无法复算金额
+related_cases:
+- case_id: TC-QPS-001
+  title: 双承运商择优结构
+  ac: AC-02
+  priority: P0
+  source: testcases/lsp_quote/price_sync.yaml
+attachments:
+- reports/bugs/attachments/BUG-REQ001-011-multi-sku-pack.json
+analysis:
+  phenomenon: UBI 基础运费 14.76 = min_fee 而非 fee 11.83
+  direct_cause: 计费实现含 min_fee 下限保护
+  root_cause: 需求文档计费公式未记载 min_fee 语义与适用条件（按承运商公式决定；PRO 各段 min_fee=0 故新增承运商场景不暴露）；2026-11-30 已确认适用边界并补记
+  evidence: UBI remark BaseFreight:14.76 与 lsp_carrier_rate 实查一致（2026-11-27/11-30）；测试反算按 max(fee, min_fee) 适配后 PASS
+  pending: 无需实现改动：PRO 各段 min_fee=0 即天然不适用；文档附注已补
+impact:
+  scope: 配了 min_fee 的承运商（现网 UBI 系）计费金额反算与对账
+  frequency: 稳定复现：2026-11-27 首轮 + 2026-11-30 复跑一致（pytest 断言与独立探针双路径）
+  related: 计费公式、文档完整性
+suggestion:
+  fix: 文档已补记（§7.1 附注：min_fee 是否适用取决于承运商计费公式；新增承运商 PRO 不适用）；实现无需改动
+  regression: TC-QPS-001/009

@@ -1,0 +1,68 @@
+# LspQuote — 承运商运费计算同步接口（POST /quote/price_sync）配置
+# 需求：REQ-001 新增承运商 AU.TGE.PRIORITY.PRO 接入报价计费
+# 计费参数（fee / per_kilogram_fee / fuel_rate / zone）以 lsp_scp 库实查为准，禁止在此硬编码期望金额
+
+price_sync_path: "/quote/price_sync"
+
+# 本接口超时统一 30s（nacos 口径，不采用按承运商覆盖的 20s/15s）
+api_timeout: 30
+
+# 推送控制（用例评审 R-TC-006：共享环境 pushResultTo=100 会真推 SCP）
+# false → TC-QPS-042（旧值 100 推送 SCP）自动 skip；确认测试环境有 SCP 挡板后才允许置 true
+push:
+  allow_live_push: false
+
+# 承运商注册表（id 与 lsp_carrier.id 一致，实查 2026-11-27；断言金额一律反查 lsp_carrier_rate）
+# 注意：CAR1772558358570467346 = AU.TGE.PRIORITY（status=200 停用），需求 §5 示例误标为 UBI；
+#       UBI.AU2AU.IPEC 实际 id 为 …347（status=100 启用）——用例评审 R-CASE-004 已修正
+carriers:
+  PRO:
+    carrier_id: "CAR2025062611067266788"
+    carrier_code: "AU.TGE.PRIORITY.PRO"
+    calc_mode: 1            # 仅支持一票一件
+  UBI_IPEC:
+    carrier_id: "CAR1772558358570467347"
+    carrier_code: "UBI.AU2AU.IPEC"
+    calc_mode: 1
+  UBI_PRIORITY_DEPRECATED:
+    carrier_id: "CAR1772558358570467346"
+    carrier_code: "AU.TGE.PRIORITY"
+    note: "status=200 停用；仅作需求示例错配佐证，不得用作有效夹具"
+
+# 对比/过滤夹具（多次实查确定的稳定主数据；若环境变更，执行前按注释中的实查 SQL 复核）
+fixtures:
+  no_rate_carrier:              # 无价卡承运商（AC-25/26 夹具）：status=100 启用但 lsp_carrier_rate 无记录
+    carrier_id: "CAR1002025051300000001"
+    carrier_code: "Toll IPEC"
+  uncovered_zone_carrier:       # PRO 未覆盖地址的第二承运商（AC-27 多承运商过滤夹具）：0801 DARWIN→DAR
+    carrier_id: "CAR1770610202510160001"
+    carrier_code: "AUPOST.N.E-Parcel"
+  strategy_direct_binding:      # 直绑 carrier_ids 的策略（AC-05 夹具；quote_price 为 agent 绑定型不可用）
+    code: "xbull_tge"
+  strategy_empty_binding:       # 空绑定策略（AC-07 夹具）
+    code: "shippit"
+
+# 仓库白名单（lsp_warehouse.code 当前已建仓；未建仓编码按计费失败处理）
+warehouses: [BG03, BG05, BG06, BG07, BG08, BGS1]
+
+# 测试数据约束（清理只以 order_code 为准）
+test_data:
+  order_code_prefix: "TESTSO"   # 唯一业务键前缀
+  request_id_prefix: "SAC"      # 辅助识别；上界用例为 R*64
+  max_packages_per_request: 20  # 业务未设上限，用例按 20 构造
+
+# ── 测试数据清理（人工/定时任务执行，脚本只读不删数据）──
+# DELETE s FROM lsp_quote_task_package_sku s
+#   JOIN lsp_quote_task_package p ON p.id = s.quote_task_package_id
+#   JOIN lsp_quote_task t ON t.id = p.quote_task_id
+#  WHERE t.order_code LIKE 'TESTSO%';
+# DELETE p FROM lsp_quote_task_package p
+#   JOIN lsp_quote_task t ON t.id = p.quote_task_id
+#  WHERE t.order_code LIKE 'TESTSO%';
+# DELETE l FROM lsp_quote_task_job_log l
+#   JOIN lsp_quote_task t ON t.id = l.quote_task_id
+#  WHERE t.order_code LIKE 'TESTSO%';
+# DELETE a FROM lsp_quote_task_address a
+#   JOIN lsp_quote_task t ON t.id = a.quote_task_id
+#  WHERE t.order_code LIKE 'TESTSO%';
+# DELETE FROM lsp_quote_task WHERE order_code LIKE 'TESTSO%';

@@ -1,0 +1,54 @@
+# REQ-001 price_sync 用例清单（与 tests/api/test_quote_price_sync.py 双向对齐）
+# 源：knowledge/Project-LspQuote/UR-001-20261126/测试用例/用例文件/api_testcases_20261127_164307.xlsx
+# 数量：43（TC-QPS-001 ~ TC-QPS-043）· AC 覆盖 52/52
+
+module: lsp_quote
+feature: price_sync
+requirement_id: REQ-001
+api_url: "POST /quote/price_sync"
+source_testcase_file: "knowledge/Project-LspQuote/UR-001-20261126/测试用例/用例文件/api_testcases_20261127_164307.xlsx"
+
+cases:
+  - { case_id: TC-QPS-001, ac: "AC-01, AC-19, AC-20, AC-21", title: "PRO+UBI 双承运商 1.15kg → 2 行报价与两层择优", priority: P0, automatable: 是 }
+  - { case_id: TC-QPS-002, ac: AC-02, title: "VIR 单 ID PRO 0.99kg → 计费重 1kg 最低段", priority: P0, automatable: 是 }
+  - { case_id: TC-QPS-003, ac: AC-03, title: "仅 carrierIds 正常计费", priority: P0, automatable: 是 }
+  - { case_id: TC-QPS-004, ac: AC-04, title: "carrierIds 与策略码同传以 carrierIds 为准", priority: P1, automatable: 是 }
+  - { case_id: TC-QPS-005, ac: AC-05, title: "策略编码 xbull_tge 直绑集合", priority: P1, automatable: 是 }
+  - { case_id: TC-QPS-006, ac: "AC-06, AC-07", title: "策略不存在/空绑定 → 500 不落行", priority: P1, automatable: 是 }
+  - { case_id: TC-QPS-007, ac: "AC-08, AC-09", title: "入口缺失/VIR 非法 → 500 不落行", priority: P1, automatable: 是 }
+  - { case_id: TC-QPS-008, ac: "AC-10, AC-11", title: "PRO 双 zone 反算与 orderCode 32 字符上界", priority: P0, automatable: 是 }
+  - { case_id: TC-QPS-009, ac: "AC-12, AC-18", title: "5.00/5.01/6.01kg 跨档与续重增量恒定", priority: P0, automatable: 是 }
+  - { case_id: TC-QPS-010, ac: AC-13, title: "一票一件双包裹累加", priority: P0, automatable: 是 }
+  - { case_id: TC-QPS-011, ac: AC-14, title: "包裹层全 0 qty=2 组包 60×30×30", priority: P1, automatable: 是 }
+  - { case_id: TC-QPS-012, ac: AC-15, title: "包裹层优先于 SKU 汇总", priority: P1, automatable: 是 }
+  - { case_id: TC-QPS-013, ac: AC-16, title: "cube/cube_weight 公式快照 0.027/6.806（SKU 级 /4000）", priority: P2, automatable: 是 }
+  - { case_id: TC-QPS-014, ac: AC-17, title: "三边和 119.98/120.00 可发运", priority: P1, automatable: 是 }
+  - { case_id: TC-QPS-015, ac: AC-24, title: "三边和 120.01 仅 PRO 整单 500", priority: P0, automatable: 是 }
+  - { case_id: TC-QPS-016, ac: AC-23, title: "三边和 120.01 多承运商过滤 PRO", priority: P0, automatable: 是 }
+  - { case_id: TC-QPS-017, ac: AC-24, title: "最长边 120.00/121.00 → 500（BC-02 遮蔽）", priority: P0, automatable: 是 }
+  - { case_id: TC-QPS-018, ac: AC-17, title: "称重 21.99/22.00kg 可发运", priority: P1, automatable: 是 }
+  - { case_id: TC-QPS-019, ac: AC-24, title: "称重 22.01kg 仅 PRO 整单 500", priority: P0, automatable: 是 }
+  - { case_id: TC-QPS-020, ac: AC-23, title: "称重 22.01kg 多承运商过滤 PRO", priority: P1, automatable: 是 }
+  - { case_id: TC-QPS-021, ac: AC-25, title: "无价卡承运商过滤", priority: P1, automatable: 是 }
+  - { case_id: TC-QPS-022, ac: "AC-26, AC-47", title: "仅无价卡承运商整单 500 + job_log 软断言", priority: P1, automatable: 是 }
+  - { case_id: TC-QPS-023, ac: AC-27, title: "非 AU 无收件区域仅 PRO 整单 500", priority: P1, automatable: 是 }
+  - { case_id: TC-QPS-024, ac: AC-27, title: "PRO 无 Darwin zone → AUPOST 正常出价", priority: P1, automatable: 是 }
+  - { case_id: TC-QPS-025, ac: AC-28, title: "承运商超时整单 500（人工验证）", priority: P2, automatable: 否 }
+  - { case_id: TC-QPS-026, ac: "AC-29, AC-46", title: "缺顶层必填 → HTTP200 code=400 不落行", priority: P0, automatable: 是 }
+  - { case_id: TC-QPS-027, ac: "AC-29, AC-46", title: "缺嵌套必填 → code=400 不落行", priority: P0, automatable: 是 }
+  - { case_id: TC-QPS-028, ac: "AC-30, AC-46", title: "必填空串 → HTTP500 code=500", priority: P0, automatable: 是 }
+  - { case_id: TC-QPS-029, ac: "AC-31, AC-46", title: "非法枚举 isPushWms/pushResultTo → 500", priority: P1, automatable: 是 }
+  - { case_id: TC-QPS-030, ac: "AC-32, AC-46", title: "长度越界 33/65/256 → 500 不落行", priority: P1, automatable: 是 }
+  - { case_id: TC-QPS-031, ac: "AC-33, AC-46", title: "packageCode 重复 → 500", priority: P0, automatable: 是 }
+  - { case_id: TC-QPS-032, ac: "AC-34, AC-46", title: "包裹层部分为 0 → 500", priority: P1, automatable: 是 }
+  - { case_id: TC-QPS-033, ac: "AC-35, AC-46", title: "负数/低于下限 → 500", priority: P1, automatable: 是 }
+  - { case_id: TC-QPS-034, ac: "AC-36, AC-46", title: "qty=0/缺失 → 500", priority: P1, automatable: 是 }
+  - { case_id: TC-QPS-035, ac: AC-37, title: "warehouse>1 现状观察（不断言）", priority: P2, automatable: 否 }
+  - { case_id: TC-QPS-036, ac: "AC-38, AC-45", title: "未知仓库 BG99 → 500 + status=300", priority: P0, automatable: 是 }
+  - { case_id: TC-QPS-037, ac: "AC-39, AC-46", title: "carrierId 不存在（单/混合/VIR）→ 500 不落行", priority: P0, automatable: 是 }
+  - { case_id: TC-QPS-038, ac: "AC-22, AC-40, AC-41, AC-42, AC-43, AC-44", title: "五表落库契约 + 包装层契约（聚合用例）", priority: P0, automatable: 是 }
+  - { case_id: TC-QPS-039, ac: AC-48, title: "不幂等：64 字符 requestId 调用两次生成 2 任务", priority: P1, automatable: 是 }
+  - { case_id: TC-QPS-040, ac: AC-49, title: "TESTSO 清理脚手架（人工执行）", priority: P2, automatable: 否 }
+  - { case_id: TC-QPS-041, ac: "AC-50, AC-52", title: "默认不推送 / pushResultTo=0 不推送", priority: P1, automatable: 是 }
+  - { case_id: TC-QPS-042, ac: AC-51, title: "旧值 100 兼容推 SCP（挡板确认后开启）", priority: P1, automatable: 是 }
+  - { case_id: TC-QPS-043, ac: AC-14, title: "多 SKU 同包裹组包 50×35×30/2.5kg", priority: P1, automatable: 是 }

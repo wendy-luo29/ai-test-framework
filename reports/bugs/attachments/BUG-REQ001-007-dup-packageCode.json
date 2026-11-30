@@ -1,0 +1,101 @@
+{
+  "tag": "007-dup-packageCode",
+  "url": "http://192.168.1.71:13100/quote/price_sync",
+  "method": "POST",
+  "request": {
+    "requestId": "SAC20261130095209205775",
+    "ownerId": "BG",
+    "orderCode": "TESTSO202611300952092057",
+    "carrierStrategyCode": "VIR|CAR2025062611067266788",
+    "shipTo": {
+      "country": "AU",
+      "state": "NSW",
+      "suburb": "Haymarket",
+      "postcode": "2000",
+      "address1": "456 George Street",
+      "address2": ""
+    },
+    "warehouse": [
+      {
+        "warehouseCode": "BG03",
+        "shipmentCode": "TESTBG20261130095209205775",
+        "country": "AU",
+        "state": "VIC",
+        "suburb": "Maidstone",
+        "postcode": "3012",
+        "address1": "C 35-77 Emu Road",
+        "packages": [
+          {
+            "length": 60.5,
+            "width": 30,
+            "height": 15,
+            "weight": 1.15,
+            "items": [
+              {
+                "sku": "SKU-WIDGET-AU-001",
+                "qty": 1,
+                "length": 60.5,
+                "width": 30,
+                "height": 15,
+                "weight": 1.15
+              }
+            ],
+            "packageCode": "QTP20261130095209205775-001"
+          },
+          {
+            "length": 50,
+            "width": 40,
+            "height": 30,
+            "weight": 10.4,
+            "items": [
+              {
+                "sku": "SKU-WIDGET-AU-001",
+                "qty": 1,
+                "length": 60,
+                "width": 30,
+                "height": 15,
+                "weight": 1.15
+              }
+            ],
+            "packageCode": "QTP20261130095209205775-001"
+          }
+        ]
+      }
+    ],
+    "isPushWms": 200,
+    "pushResultTo": 0,
+    "shippingType": 100,
+    "closePoboxCheck": 200
+  },
+  "http_status": 200,
+  "response": {
+    "data": [
+      {
+        "calcMode": 1,
+        "canShipping": true,
+        "agentCode": "ubi",
+        "agentName": "UBI",
+        "channelCode": "toll",
+        "channelName": "Team Global Express",
+        "carrierCode": "AU.TGE.PRIORITY.PRO",
+        "carrierName": "UBI Team Global Express Priority",
+        "bookingCarrierId": "CAR2025062611067266788",
+        "bookingCarrierCode": "ubi-toll-AU.TGE.PRIORITY.PRO",
+        "bookingCarrierCalc": "1",
+        "remark": "Only 1 Package:QTP20261130095209205775-001\n[ShipmentCost:26.956BaseFreight:15.52\tNo service charge.\tSurcharge: 0.0()\tOnforwarding:0.0\tHandlerFee: 0.0\tFuel:4.44\tTax:1.996\tExtra:5.0]\nPackage:QTP20261130095209205775-001\n[ShipmentCost:41.16BaseFreight:25.56\tNo service charge.\tSurcharge: 0.0()\tOnforwarding:0.0\tHandlerFee: 0.0\tFuel:7.313\tTax:3.287\tExtra:5.0]\n",
+        "shippingCost": 52.833,
+        "choiceShippingCost": null,
+        "shippingCostWithTax": 58.116,
+        "surcharge": 0.0,
+        "closePoboxCheck": 200,
+        "isBest": 1
+      }
+    ],
+    "code": "200",
+    "msg": "",
+    "tc": 0,
+    "tp": 0,
+    "hasMore": 0,
+    "success": true
+  }
+}

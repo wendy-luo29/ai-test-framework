@@ -26,7 +26,8 @@ except ImportError:  # pragma: no cover
 from config.config_loader import ConfigError, get_config
 
 PROJECT_ROOT = Path(__file__).resolve().parent
-DATA_DIR = PROJECT_ROOT / "data"
+# 夹具库在仓库根 data/（与 CLAUDE.md 约定一致）；此前误指向 tests/data/（不存在）
+DATA_DIR = PROJECT_ROOT.parent / "data"
 
 DEMO_HTML = """<!doctype html>
 <html lang="en">
@@ -189,6 +190,9 @@ class DatabaseClient:
             connect_timeout=int(options.get("connect_timeout", 5)),
             read_timeout=int(options.get("read_timeout", 10)),
             cursorclass=DictCursor,
+            # 只读断言连接必须开自动提交：REPEATABLE READ 下会话级连接会沿用首次
+            # 查询的快照，读不到用例执行期间新落库的任务行（见 utils/db.py 同款注释）
+            autocommit=True,
         )
 
     def fetch_one(self, sql: str, params=None):

@@ -1,0 +1,114 @@
+bug_id: BUG-REQ001-003
+title: 参数校验多项规则未生效：非法枚举/包裹部分为 0/负数与低于下限/qty≤0 均成功出价
+status: 新建
+severity: S2
+priority: P1
+requirement: REQ-001
+discovered_version: commit 8743554 / master（工作区未提交：tests/api/test_quote_price_sync.py 等）
+reporter: wendy-luo29
+reported_at: 2026-11-30 10:05
+reproduce_command: python -m pytest "tests/api/test_quote_price_sync.py::test_invalid_enum" "tests/api/test_quote_price_sync.py::test_partial_zero"
+  "tests/api/test_quote_price_sync.py::test_negative_and_low" "tests/api/test_quote_price_sync.py::test_qty_invalid" -q
+environment:
+  name: 测试（dev）
+  base_url: http://192.168.1.71:13100
+  deploy_version: 未获取
+api:
+  method: POST
+  path: /quote/price_sync
+request:
+  headers:
+    Content-Type: application/json
+  body:
+    requestId: SAC20261130095039476034
+    ownerId: BG
+    orderCode: TESTSO202611300950394760
+    carrierStrategyCode: ''
+    shipTo:
+      country: AU
+      state: NSW
+      suburb: Haymarket
+      postcode: '2000'
+      address1: 456 George Street
+      address2: ''
+    warehouse:
+    - warehouseCode: BG03
+      shipmentCode: TESTBG20261130095039476034
+      country: AU
+      state: VIC
+      suburb: Maidstone
+      postcode: '3012'
+      address1: C 35-77 Emu Road
+      packages:
+      - length: 60.5
+        width: 30
+        height: 15
+        weight: 1.15
+        items:
+        - sku: SKU-WIDGET-AU-001
+          qty: 1
+          length: -1
+          width: 30
+          height: 15
+          weight: 1.15
+        packageCode: QTP20261130095039476034-001
+    isPushWms: 200
+    pushResultTo: 0
+    shippingType: 100
+    closePoboxCheck: 200
+    carrierIds:
+    - CAR2025062611067266788
+response:
+  status: 200
+  elapsed: 3.12s
+  body:
+    code: '200'
+    success: true
+    data_rows: 1
+    note: 四类非法入参均为 code=200 成功出价；负数 SKU 另落库 cube=0.0、cube_weight=-0.112 脏数据（DB 实查）
+  request_id: ''
+  log: reports/.skill-workspaces/20261127_133211/output/pytest_quote_run3b.log
+expected:
+  ac: AC-31 / AC-34 / AC-35 / AC-36
+  rule: 需求 §2.2（isPushWms∈{100,200}、pushResultTo∈{0,100,301,200,300}）、§2.5（包裹层四字段同时为 0 或同时 >0）、§2.6（尺寸重量 ≥0.01；2026-11-27
+    确认负数→500、qty≤0→500）——均应 HTTP 500 拒绝
+  actual_vs_expected: 四类非法入参全部 code=200 成功出价，未拦截
+related_cases:
+- case_id: TC-QPS-029
+  title: 非法枚举 → 500
+  ac: AC-31
+  priority: P1
+  source: testcases/lsp_quote/price_sync.yaml
+- case_id: TC-QPS-032
+  title: 包裹层部分为 0 → 500
+  ac: AC-34
+  priority: P1
+  source: testcases/lsp_quote/price_sync.yaml
+- case_id: TC-QPS-033
+  title: 负数/低于下限 → 500
+  ac: AC-35
+  priority: P1
+  source: testcases/lsp_quote/price_sync.yaml
+- case_id: TC-QPS-034
+  title: qty=0/缺失 → 500
+  ac: AC-36
+  priority: P1
+  source: testcases/lsp_quote/price_sync.yaml
+attachments:
+- reports/bugs/attachments/BUG-REQ001-014-invalid-isPushWms.json
+- reports/bugs/attachments/BUG-REQ001-015-partial-zero.json
+- reports/bugs/attachments/BUG-REQ001-016-negative-sku-length.json
+- reports/bugs/attachments/BUG-REQ001-017-qty-zero.json
+analysis:
+  phenomenon: 枚举外取值（isPushWms=300 / pushResultTo=999）、包裹层 60×0×0×0、SKU length=-1 与 0.005、qty=0 均正常出价
+  direct_cause: 对应参数校验规则未实现/未启用
+  root_cause: 参数校验层仅覆盖必填缺失，枚举/数值约束/组合规则未落地
+  evidence: pytest xfail D-14/15/16/17（2026-11-27/11-30 稳定）；负数 SKU 落库 cube=0.0、cube_weight=-0.112（DB 实查）
+  pending: 无
+impact:
+  scope: 上述四类非法入参全部放行；负数产生脏落库数据，非法枚举值透传下游可能误触发推送/申报
+  frequency: 稳定复现：2026-11-27 首轮 + 2026-11-30 复跑一致（pytest 断言与独立探针双路径）
+  related: 报价计费、落库数据质量、下游推送
+suggestion:
+  fix: 补齐四类校验并按 §6 返回 500 拒绝；已落库的负数快照数据建议排查清理
+  regression: TC-QPS-029/032/033/034
