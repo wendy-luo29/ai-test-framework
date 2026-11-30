@@ -38,6 +38,9 @@ jobs:
       - name: Validate knowledge base (strict)
         run: python scripts/knowledge_guard.py --strict
 
+      - name: Validate skill library
+        run: python scripts/check_skills.py
+
       - name: Verify test collection
         run: python -m pytest --collect-only -q
 

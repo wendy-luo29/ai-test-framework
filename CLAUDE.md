@@ -22,6 +22,41 @@ These rules are binding for every script generated or edited in this repository.
    - Layer 3: core business field values.
 3. **No hardcoding** — literal URLs, accounts, passwords, and timeouts are forbidden in code. All such settings must be read from `config/env.yaml` through `config/config_loader.py` (`get_config()` / `get_value()` / `get_required()`).
 
+## Skill source and invocation (mandatory)
+
+- **Canonical source**: `.claude/skills` — git submodule of the public `qa-skills` repository. Never edit it inside this repo; all skill changes go through a PR to `qa-skills`.
+- **Pinned version**: currently `fecccc8`. After the public library starts publishing tags, pin to a tag and update this line with the submodule bump commit.
+- **Single entry point**: `test-workflow`. Use it for end-to-end work; call a stage skill directly only when the task is limited to that stage.
+- **Do not use** `~/.claude/skills/testcase-*` personal-legacy skills in this project. If a capability is missing, migrate or merge it into `qa-skills` first, then update the submodule.
+- **Project-specific data stays here**: business constants, addresses, accounts, DB settings and test data belong in `config/`, `data/`, `testcases/`; never in the public skill files.
+
+| Task | Skill |
+|---|---|
+| End-to-end orchestration | `test-workflow` |
+| Requirement enrichment / review / split | `requirement-enrichment` / `review-requirements` / `split-requirements` |
+| Test case design / review | `design-testcases` / `review-testcases` |
+| Script generation / code review | `test-script` / `code-review` |
+| Execution / report / defect | `run-tests` / `test-report` / `bug-analysis` |
+
+Invocation in Claude Code: use `/test-workflow` for the full flow, or the stage skill explicitly (for example `/design-testcases`). The natural-language triggers documented in each `SKILL.md` remain valid, but the table above is the project routing rule.
+
+Sync commands:
+
+```bash
+git submodule update --init --recursive
+git -C .claude/skills fetch --tags
+git -C .claude/skills checkout <tag-or-commit>
+git add .claude/skills
+```
+
+Validate the mounted library before running a workflow:
+
+```bash
+python scripts/check_skills.py
+```
+
+For a worked example, see [docs/skill-usage.md](docs/skill-usage.md).
+
 ## Setup
 
 ```bash

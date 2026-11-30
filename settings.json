@@ -84,7 +84,11 @@
       "Bash(wget *)",
       "Bash(gh api *)",
       "Bash(gh pr *)",
-      "Bash(gh issue *)"
+      "Bash(gh issue *)",
+	  
+	  "Bash(python scripts/query_*)",
+      "Bash(python -m pytest *)",
+      "Read(./reports/.skill-workspaces/**)"
     ],
 
     "ask": [
@@ -104,7 +108,13 @@
       "Edit(.env)",
       "Edit(.env.*)",
       "Write(.env)",
-      "Write(.env.*)"
+      "Write(.env.*)",
+	  
+	  "Bash(python -c *)",
+      "Bash(python -I -c *)",
+      "Bash(mysql *)",
+      "Bash(python scripts/migrate_*)",
+      "Bash(python scripts/seed_*)"
     ],
 
     "deny": [

@@ -6,6 +6,10 @@ allure-results/
 *.log
 .env
 
+# Skill 运行工作区与误生成的嵌套产物（过程文件，不提交）
+reports/.skill-workspaces/
+reports/reports/
+
 # Claude 配置目录：只保留 skills（公共库 submodule），忽略其余本地内容
 .claude/*
 !.claude/skills
@@ -14,3 +18,4 @@ allure-results/
 # 架构改造的本地备份与公共库暂存目录（不随项目仓提交）
 backup/
 _public-lib/
+qa-skills-work/
